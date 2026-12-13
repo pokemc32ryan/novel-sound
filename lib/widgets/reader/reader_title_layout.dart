@@ -104,7 +104,7 @@ ReaderContentBlock _measureReaderTitle(
       textAlign: spec.titleAlign,
       textDirection: TextDirection.ltr,
       textScaler: spec.textScaler,
-      locale: const Locale('zh', 'CN'),
+      locale: AppLanguagePreferences.instance.locale,
     )..layout(minWidth: spec.width, maxWidth: spec.width);
     final metrics = painter.computeLineMetrics();
     final starts = <int>[];
@@ -186,7 +186,7 @@ class _ReaderTitleDecorationPainter extends CustomPainter {
         textAlign: spec.titleAlign,
         textDirection: TextDirection.ltr,
         textScaler: spec.textScaler,
-        locale: const Locale('zh', 'CN'),
+        locale: AppLanguagePreferences.instance.locale,
       )..layout(minWidth: spec.width, maxWidth: spec.width);
       final offset = Offset(0, piece.top);
       paintReaderRuleDecorations(

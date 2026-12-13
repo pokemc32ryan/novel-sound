@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/app_language_preferences.dart';
 import '../../services/chapter_text_formatter.dart';
 import '../../services/chapter_cache_store.dart';
 import '../../services/reader_preferences.dart';
@@ -1132,7 +1133,7 @@ class ReaderChapterLayout {
       textAlign: block.align,
       textDirection: TextDirection.ltr,
       textScaler: spec.textScaler,
-      locale: const Locale('zh', 'CN'),
+      locale: AppLanguagePreferences.instance.locale,
     );
     if (!title && block.isProse) {
       painter.setPlaceholderDimensions([
@@ -1309,7 +1310,7 @@ class ReaderChapterLayout {
       textAlign: align,
       textDirection: TextDirection.ltr,
       textScaler: spec.textScaler,
-      locale: const Locale('zh', 'CN'),
+      locale: AppLanguagePreferences.instance.locale,
     );
     try {
       if (!title) {
@@ -1672,7 +1673,7 @@ class ReaderBlockText extends StatelessWidget {
           textAlign: TextAlign.start,
           textScaler: spec.textScaler,
           textDirection: TextDirection.ltr,
-          locale: const Locale('zh', 'CN'),
+          locale: AppLanguagePreferences.instance.locale,
           softWrap: true,
         ),
       );
@@ -1705,7 +1706,7 @@ class ReaderBlockText extends StatelessWidget {
                       textAlign: spec.titleAlign,
                       textDirection: TextDirection.ltr,
                       textScaler: spec.textScaler,
-                      locale: const Locale('zh', 'CN'),
+                      locale: AppLanguagePreferences.instance.locale,
                     ),
                   ),
               ],
@@ -1723,7 +1724,7 @@ class ReaderBlockText extends StatelessWidget {
         textAlign: block.align,
         textScaler: spec.textScaler,
         textDirection: TextDirection.ltr,
-        locale: const Locale('zh', 'CN'),
+        locale: AppLanguagePreferences.instance.locale,
         semanticsLabel: block.text,
       ),
     );

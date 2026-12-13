@@ -1,25 +1,65 @@
 import 'package:material_ui/material_ui.dart';
 
-/// fqapp ships a single Chinese locale. The upstream widget API stays in
-/// place, while locale conversion and its persisted dictionaries do not.
-String appText(BuildContext context, String value) => value;
+import '../../../services/app_language_preferences.dart';
 
-class AppText extends Text {
+/// Converts [value] to Traditional Chinese when the app language is set to
+/// Traditional Chinese.
+String appText(BuildContext context, String value) =>
+    AppLanguagePreferences.instance.convert(value);
+
+class AppText extends StatelessWidget {
   const AppText(
-    super.data, {
+    this.data, {
     super.key,
-    super.style,
-    super.strutStyle,
-    super.textAlign,
-    super.textDirection,
-    super.locale,
-    super.softWrap,
-    super.overflow,
-    super.textScaler,
-    super.maxLines,
-    super.semanticsLabel,
-    super.textWidthBasis,
-    super.textHeightBehavior,
-    super.selectionColor,
+    this.style,
+    this.strutStyle,
+    this.textAlign,
+    this.textDirection,
+    this.locale,
+    this.softWrap,
+    this.overflow,
+    this.textScaler,
+    this.maxLines,
+    this.semanticsLabel,
+    this.textWidthBasis,
+    this.textHeightBehavior,
+    this.selectionColor,
   });
+
+  final String data;
+  final TextStyle? style;
+  final StrutStyle? strutStyle;
+  final TextAlign? textAlign;
+  final TextDirection? textDirection;
+  final Locale? locale;
+  final bool? softWrap;
+  final TextOverflow? overflow;
+  final TextScaler? textScaler;
+  final int? maxLines;
+  final String? semanticsLabel;
+  final TextWidthBasis? textWidthBasis;
+  final TextHeightBehavior? textHeightBehavior;
+  final Color? selectionColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      appText(context, data),
+      style: style,
+      strutStyle: strutStyle,
+      textAlign: textAlign,
+      textDirection: textDirection,
+      locale: locale,
+      softWrap: softWrap,
+      overflow: overflow,
+      textScaler: textScaler,
+      maxLines: maxLines,
+      semanticsLabel: semanticsLabel == null
+          ? null
+          : appText(context, semanticsLabel!),
+      textWidthBasis: textWidthBasis,
+      textHeightBehavior: textHeightBehavior,
+      selectionColor: selectionColor,
+    );
+  }
 }

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/app_language_preferences.dart';
 import '../services/app_theme.dart';
 import '../services/app_theme_style.dart';
 import '../services/audio_preferences.dart';
@@ -114,12 +115,15 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsCategory(
         icon: SettingsCategoryIcons.appearance,
         title: '外观设置',
-        subtitle: isMediaDesktop ? '主题模式、OLED 纯黑' : '主题模式、平板模式、播放页布局',
+        subtitle: isMediaDesktop
+            ? '主题模式、界面语言、OLED 纯黑'
+            : '主题模式、界面语言、平板模式、播放页布局',
         // 用 builder 而不是固定 items：切到深色 / 切回浅色后，分类页重建
         // 时会重新判定，OLED 行不必退出重进就能出现或消失。
         // 播放页布局只在手机端有效（Windows/Linux 由桌面播放器承担）。
         itemsBuilder: (context) => [
           _themeModeItem(),
+          _languageItem(),
           SettingsItem(
             icon: CupertinoIcons.paintbrush,
             title: '主题风格',
@@ -512,6 +516,40 @@ class _SettingsPageState extends State<SettingsPage> {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('外观已更新，但未能保存')));
+      }
+    }
+  }
+
+  SettingsItem _languageItem() => SettingsItem(
+    icon: CupertinoIcons.globe,
+    title: '界面语言',
+    subtitle: '简体中文 / 繁體中文（同步切换阅读器简繁显示）',
+    rowBuilder: (context) => ValueListenableBuilder<AppChineseVariant>(
+      valueListenable: AppLanguagePreferences.instance.variant,
+      builder: (context, current, _) => GlassSettingMenu<AppChineseVariant>(
+        icon: CupertinoIcons.globe,
+        label: '界面语言',
+        value: current,
+        options: {
+          for (final choice in AppChineseVariant.values) choice: choice.label,
+        },
+        reduceMotion: MediaQuery.disableAnimationsOf(context),
+        onChanged: (choice) => _setLanguage(context, choice),
+      ),
+    ),
+  );
+
+  Future<void> _setLanguage(
+    BuildContext context,
+    AppChineseVariant choice,
+  ) async {
+    try {
+      await AppLanguagePreferences.instance.setVariant(choice);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('语言设置已更新，但未能保存')));
       }
     }
   }

@@ -40,7 +40,9 @@ import 'pages/library_page.dart';
 import 'pages/mine_page.dart';
 import 'pages/plugin_source_pages.dart';
 import 'pages/theme_page.dart';
+import 'services/app_language_preferences.dart';
 import 'services/app_log.dart';
+import 'services/chinese_render_binding.dart';
 import 'services/logging/application_exit_info.dart';
 import 'services/frame_stats.dart';
 import 'services/shell_visibility.dart';
@@ -110,7 +112,7 @@ Future<void> main() async {
   // `[E] framework: Zone mismatch`，2026-10-25），把真正的异常淹没在启动
   // 噪声里。因此整条启动流程收进同一个受保护的 Zone。
   await runZonedGuarded(() async {
-    WidgetsFlutterBinding.ensureInitialized();
+    AppWidgetsFlutterBinding.ensureInitialized();
     // Explicitly clear Android's previous auto-enter parameters before playback.
     unawaited(PipService.instance.update(auto: false, width: 16, height: 9));
     unawaited(
@@ -392,6 +394,7 @@ Future<void> _loadLocalData() async {
     // 短剧分区上次停在哪个频道（官方 SP `last_tab_type`）：同样只读一次，
     // 页面在 initState 同步取用，首帧不会先闪「推荐」。
     DramaChannelPreferences.load(sp);
+    AppLanguagePreferences.instance.loadSync(sp);
   });
 }
 
@@ -488,6 +491,8 @@ class _FqAppState extends State<FqApp> {
                   listenable: Listenable.merge([
                     _styleStore,
                     themeTransitionEnabledNotifier,
+                    AppLanguagePreferences.instance.variant,
+                    AppLanguagePreferences.instance.dictionaryRevision,
                   ]),
                   builder: (context, _) {
                     // E-ink also suppresses the transition when leaving it.
@@ -554,7 +559,7 @@ class _FqAppState extends State<FqApp> {
                           ),
                         );
                       },
-                      title: '什锦铺',
+                      title: AppLanguagePreferences.instance.convert('什锦铺'),
                       debugShowCheckedModeBanner: false,
                       // OLED 纯黑只在深色下生效（浅色时 createTheme 直接忽略）。
                       theme: _theme(
@@ -577,9 +582,14 @@ class _FqAppState extends State<FqApp> {
                           : kThemeAnimationDuration,
                       // 全 App 文案是中文，系统文本菜单（复制/粘贴/全选）与 Material
                       // 内置文案也必须跟着中文：缺 delegates 时一律回退英文（#79）。
-                      locale: const Locale('zh', 'CN'),
+                      locale: AppLanguagePreferences.instance.locale,
                       supportedLocales: const [
                         Locale('zh', 'CN'),
+                        Locale.fromSubtags(
+                          languageCode: 'zh',
+                          scriptCode: 'Hant',
+                          countryCode: 'TW',
+                        ),
                         Locale('en'),
                       ],
                       localizationsDelegates:

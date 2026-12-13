@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_language_preferences.dart';
 import 'app_theme.dart';
 import 'app_theme_style.dart';
 
@@ -31,6 +32,7 @@ Future<void> primeAppearance({AppThemeStyleStore? styleStore}) async {
         sp.get(themeTransitionEnabledKey) is bool
         ? sp.getBool(themeTransitionEnabledKey)!
         : true;
+    AppLanguagePreferences.instance.loadSync(sp);
   } catch (_) {
     // 读不到就沿用初值，行为与预热前一致。
   }
