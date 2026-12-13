@@ -102,6 +102,7 @@ jobs:
             mv "${plugin_dylib}.thin" "$plugin_dylib"
           fi
           echo "lipo -archs libfq_plugin_host.dylib: $(lipo -archs "$plugin_dylib")"
+          install_name_tool -id "@rpath/libfq_plugin_host.dylib" "$plugin_dylib"
           codesign --force --sign - --timestamp=none "$plugin_dylib"
           codesign --force --sign - --timestamp=none --entitlements macos/Runner/Release.entitlements "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
