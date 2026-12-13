@@ -13,6 +13,11 @@ typedef _FreeNative = Void Function(Pointer<Utf8>);
 typedef _Free = void Function(Pointer<Utf8>);
 
 String desktopCoreLibraryPath() {
+  if (Platform.isIOS) {
+    // iOS 静态链接进主二进制，`_coreLibrary` 走 DynamicLibrary.process()，
+    // 不应落入下方 Windows 分支去读 pubspec.yaml。
+    return '';
+  }
   if (Platform.isMacOS) {
     return CoreLibraryManager.instance.resolveDesktopLibraryPath(
       "${File(Platform.resolvedExecutable).parent.parent.path}/Frameworks/libfqapi_core.dylib",

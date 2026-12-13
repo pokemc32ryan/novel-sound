@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'app_log.dart';
 import 'desktop_platform.dart';
 import 'platform_channel.dart';
 import 'ios_audio_session.dart';
@@ -22,7 +23,11 @@ class IosPlatform {
   static Future<void> install() async {
     // media_kit 的 mpv 接口必须在构造 Player 之前初始化。桌面在
     // `DesktopPlatform.initialize()` 里顺带做,而 iOS 不跑那套窗口初始化。
-    MediaKit.ensureInitialized();
+    try {
+      MediaKit.ensureInitialized();
+    } catch (error, stack) {
+      AppLog.e('ios', 'MediaKit 初始化失败', error: error, stack: stack);
+    }
     PlatformChannels.events = (name) {
       if (name == 'fqapp/native_player/events' ||
           name == 'fqapp/reader/events') {

@@ -8,6 +8,15 @@ import WebKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    // LiveContainer 下主可執行檔是宿主進程，相對路徑 `Mpv.framework/Mpv` 可能
+    // 找不到 guest app 內的框架；透過 Bundle.main.privateFrameworksPath 寫入
+    // 絕對路徑供 media_kit 的 LIBMPV_LIBRARY_PATH 直接載入。
+    if let frameworksPath = Bundle.main.privateFrameworksPath {
+      let mpvPath = (frameworksPath as NSString).appendingPathComponent("Mpv.framework/Mpv")
+      if FileManager.default.fileExists(atPath: mpvPath) {
+        setenv("LIBMPV_LIBRARY_PATH", mpvPath, 0)
+      }
+    }
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
     SecureKeyBridge.register(messenger: messenger)
