@@ -221,6 +221,8 @@ class _RecentBookReaderState extends State<_RecentBookReader>
     final plugin = separated
         ? PluginManager.instance.resolvePluginForItemSource(widget.item.source)
         : null;
+    final isOfficialPlugin =
+        plugin?.id == PluginManager.defaultOfficialPluginId;
     return ReaderPage(
       bookId: widget.book.id,
       title: widget.book.title,
@@ -230,7 +232,7 @@ class _RecentBookReaderState extends State<_RecentBookReader>
       chapterCache: widget.cache,
       readerStore: widget.readerStore,
       shelfItem: widget.item,
-      localOnly: isShuqi || separated,
+      localOnly: isShuqi || (separated && !isOfficialPlugin),
       chapterLoader: isShuqi
           ? (chapter) => loadShuqiChapter(widget.item.id, chapter)
           : separated
@@ -315,6 +317,8 @@ Future<bool> openCachedBook(
           sourceItem?.source ?? 'fanqie',
         )
       : null;
+  final isOfficialPlugin =
+      plugin?.id == PluginManager.defaultOfficialPluginId;
   await Navigator.push(
     context,
     MaterialPageRoute<void>(
@@ -329,7 +333,7 @@ Future<bool> openCachedBook(
         chapterCache: store,
         readerStore: historyStore,
         shelfItem: sourceItem,
-        localOnly: shuqiId != null || separated,
+        localOnly: shuqiId != null || (separated && !isOfficialPlugin),
         // This is an offline entry. A missing chapter must never fall through
         // to the default Fanqie loader or silently become a network request.
         chapterLoader: shuqiId != null

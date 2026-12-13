@@ -446,6 +446,9 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
         )
         .toList(growable: false);
 
+    final isOfficial =
+        widget.plugin.id == PluginManager.defaultOfficialPluginId;
+
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ReaderPage(
@@ -454,7 +457,7 @@ class _PluginNovelDetailPageState extends State<PluginNovelDetailPage> {
           cover: _coverUrl,
           chapters: readerChapters,
           startIndex: index,
-          localOnly: true,
+          localOnly: !isOfficial,
           shelfItem: _buildShelfItem(),
           chapterLoader: (chapter) async {
             final res = await PluginManager.instance.content(
