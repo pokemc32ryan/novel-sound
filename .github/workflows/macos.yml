@@ -7,6 +7,11 @@ on:
         required: true
         type: string
         default: master
+      arch:
+        description: '目标架构（universal 或 arm64）'
+        required: false
+        type: string
+        default: universal
   push:
     branches: [master, macos]
     paths: &macos_paths
@@ -75,29 +80,46 @@ jobs:
             test/desktop_video_layout_test.dart
           )
           flutter test --no-pub "${tests[@]}"
-      - name: Build universal app, check architectures and package
+      - name: Build app, bundle plugin host, check architectures and package
         env:
           FQAPP_BUILD_CHANNEL: ci
+          TARGET_ARCH: ${{ github.event_name == 'workflow_dispatch' && inputs.arch || 'universal' }}
         run: |
           set -o pipefail
           mkdir -p build/validation/macos
-          bash scripts/build_macos.sh universal 2>&1 |
+          bash scripts/build_macos.sh "$TARGET_ARCH" 2>&1 |
             tee build/validation/macos/build.log
-          app='dist/fqapp-macos-universal.app'
+          app="dist/fqapp-macos-${TARGET_ARCH}.app"
           echo "Host arch (uname -m): $(uname -m)"
           echo "lipo -archs fqapp: $(lipo -archs "$app/Contents/MacOS/fqapp")"
           echo "lipo -archs libfqapi_core.dylib: $(lipo -archs "$app/Contents/Frameworks/libfqapi_core.dylib")"
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           node scripts/build_plugin_host.cjs --macos --out="$app/Contents/Frameworks"
-          echo "lipo -archs libfq_plugin_host.dylib: $(lipo -archs "$app/Contents/Frameworks/libfq_plugin_host.dylib")"
+          plugin_dylib="$app/Contents/Frameworks/libfq_plugin_host.dylib"
+          if [[ "$TARGET_ARCH" == "arm64" && "$(lipo -archs "$plugin_dylib")" == *' '* ]]; then
+            lipo "$plugin_dylib" -thin arm64 -output "${plugin_dylib}.thin"
+            chmod "$(stat -f %Lp "$plugin_dylib")" "${plugin_dylib}.thin"
+            mv "${plugin_dylib}.thin" "$plugin_dylib"
+          fi
+          echo "lipo -archs libfq_plugin_host.dylib: $(lipo -archs "$plugin_dylib")"
+          codesign --force --sign - --timestamp=none "$plugin_dylib"
+          codesign --force --sign - --timestamp=none --entitlements macos/Runner/Release.entitlements "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          python3 scripts/verify_macos_bundle.py "$app" "$TARGET_ARCH"
+          archive="dist/fqapp-macos-${TARGET_ARCH}.zip"
+          rm -f "$archive" "${archive}.sha256"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+          shasum -a 256 "$archive" > "${archive}.sha256"
           python3 scripts/smoke_macos_core.py "$app" 2>&1 |
             tee build/validation/macos/smoke.log
       - name: Launch packaged macOS application
         id: launch
         timeout-minutes: 3
+        env:
+          TARGET_ARCH: ${{ github.event_name == 'workflow_dispatch' && inputs.arch || 'universal' }}
         run: |
           set -o pipefail
-          app='dist/fqapp-macos-universal.app'
+          app="dist/fqapp-macos-${TARGET_ARCH}.app"
           python3 scripts/smoke_macos_launch.py "$app" 2>&1 |
             tee build/validation/macos/launch.log
       - name: Collect launch diagnostics
@@ -116,11 +138,11 @@ jobs:
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fqapp-macos-universal
+          name: fqapp-macos-${{ github.event_name == 'workflow_dispatch' && inputs.arch || 'universal' }}
           retention-days: 14
           path: |
-            dist/fqapp-macos-universal.zip
-            dist/fqapp-macos-universal.zip.sha256
+            dist/fqapp-macos-*.zip
+            dist/fqapp-macos-*.zip.sha256
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -137,6 +159,7 @@ jobs:
   smoke-intel:
     name: Verify universal app on Intel x64
     needs: build
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.arch == 'universal' }}
     runs-on: macos-15-intel
     timeout-minutes: 60
     env:
