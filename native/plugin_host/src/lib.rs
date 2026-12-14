@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -160,38 +160,162 @@ fn forward_via_core_proxy(upstream_url: &str) -> Result<(u16, String), String> {
         return Err(format!("unsupported signed route: {upstream_url}"));
     };
 
-    let mut stream = TcpStream::connect(&host_port).map_err(|e| format!("connect core proxy: {e}"))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut last_err = String::new();
+    for attempt in 0..2 {
+        match execute_core_proxy_request(&host_port, &path_and_query) {
+            Ok(resp) => return Ok(resp),
+            Err((err, retryable)) => {
+                last_err = err;
+                if !retryable || attempt == 1 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    }
+    Err(last_err)
+}
+
+fn execute_core_proxy_request(
+    host_port: &str,
+    path_and_query: &str,
+) -> Result<(u16, String), (String, bool)> {
+    const MAX_PROXY_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+    let mut stream = TcpStream::connect(host_port)
+        .map_err(|e| (format!("connect core proxy: {e}"), is_retryable_io(&e)))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(25)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     let req = format!(
         "GET {path_and_query} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\nAccept: application/json\r\n\r\n"
     );
-    stream.write_all(req.as_bytes()).map_err(|e| format!("write core proxy: {e}"))?;
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| (format!("write core proxy: {e}"), is_retryable_io(&e)))?;
 
     let mut raw = Vec::new();
-    let mut limited = stream.take(4 * 1024 * 1024);
-    limited.read_to_end(&mut raw).map_err(|e| format!("read core proxy: {e}"))?;
-    let header_end = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or_else(|| "malformed HTTP response from core proxy".to_string())?;
-    let headers = String::from_utf8_lossy(&raw[..header_end]);
+    let mut buf = [0u8; 16 * 1024];
+    let mut header_end: Option<usize> = None;
+    let mut content_length: Option<usize> = None;
+    let mut is_chunked = false;
+
+    loop {
+        if raw.len() >= MAX_PROXY_RESPONSE_BYTES {
+            break;
+        }
+        let max_read = (MAX_PROXY_RESPONSE_BYTES - raw.len()).min(buf.len());
+        match stream.read(&mut buf[..max_read]) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&buf[..n]);
+                if header_end.is_none() {
+                    if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                        header_end = Some(pos);
+                        let headers_str = String::from_utf8_lossy(&raw[..pos]);
+                        for line in headers_str.lines().skip(1) {
+                            if let Some((k, v)) = line.split_once(':') {
+                                let key = k.trim().to_ascii_lowercase();
+                                let val = v.trim();
+                                if key == "content-length" {
+                                    content_length = val.parse::<usize>().ok();
+                                } else if key == "transfer-encoding"
+                                    && val.to_ascii_lowercase().contains("chunked")
+                                {
+                                    is_chunked = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(hend) = header_end {
+                    let body_start = hend + 4;
+                    if let Some(expected_len) = content_length {
+                        if raw.len() >= body_start + expected_len {
+                            break;
+                        }
+                    } else if is_chunked && is_chunked_complete(&raw[body_start..]) {
+                        break;
+                    }
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => {
+                // If we already received a complete framed body before a trailing
+                // timeout/reset on a keep-alive socket, accept it.
+                if let Some(hend) = header_end {
+                    let body_start = hend + 4;
+                    let complete = if let Some(expected_len) = content_length {
+                        raw.len() >= body_start + expected_len
+                    } else if is_chunked {
+                        is_chunked_complete(&raw[body_start..])
+                    } else {
+                        false
+                    };
+                    if complete {
+                        break;
+                    }
+                }
+                return Err((format!("read core proxy: {e}"), is_retryable_io(&e)));
+            }
+        }
+    }
+
+    let hend = header_end
+        .ok_or_else(|| ("malformed HTTP response from core proxy".to_string(), true))?;
+    let headers = String::from_utf8_lossy(&raw[..hend]);
     let status: u16 = headers
         .lines()
         .next()
         .and_then(|l| l.split_whitespace().nth(1))
         .and_then(|s| s.parse().ok())
         .unwrap_or(502);
-    let is_chunked = headers
-        .to_ascii_lowercase()
-        .contains("transfer-encoding: chunked");
-    let body_raw = &raw[header_end + 4..];
+    let body_start = hend + 4;
+    let body_raw = if let Some(expected_len) = content_length {
+        let end = (body_start + expected_len).min(raw.len());
+        &raw[body_start..end]
+    } else {
+        &raw[body_start..]
+    };
     let body = if is_chunked {
         decode_chunked(body_raw)
     } else {
         String::from_utf8_lossy(body_raw).into_owned()
     };
     Ok((status, body))
+}
+
+fn is_retryable_io(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        ErrorKind::WouldBlock
+            | ErrorKind::TimedOut
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::BrokenPipe
+            | ErrorKind::UnexpectedEof
+    )
+}
+
+fn is_chunked_complete(mut data: &[u8]) -> bool {
+    loop {
+        let Some(pos) = data.windows(2).position(|w| w == b"\r\n") else {
+            return false;
+        };
+        let size_str = String::from_utf8_lossy(&data[..pos]);
+        let Some(size) =
+            usize::from_str_radix(size_str.trim().split(';').next().unwrap_or(""), 16).ok()
+        else {
+            return false;
+        };
+        data = &data[pos + 2..];
+        if size == 0 {
+            return data.starts_with(b"\r\n")
+                || data.windows(4).any(|w| w == b"\r\n\r\n");
+        }
+        if data.len() < size + 2 {
+            return false;
+        }
+        data = &data[size + 2..];
+    }
 }
 
 fn decode_chunked(mut data: &[u8]) -> String {
