@@ -55,6 +55,10 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
   );
   List<PluginDiscoverItem> _results = const [];
   bool _loading = false;
+  bool _loadingMore = false;
+  bool _hasMore = false;
+  String? _nextCursor;
+  String _activeQuery = '';
   String? _error;
   bool _searched = false;
 
@@ -77,24 +81,79 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
     if (q.isEmpty) return;
     setState(() {
       _loading = true;
+      _loadingMore = false;
+      _hasMore = false;
+      _nextCursor = null;
+      _activeQuery = q;
       _error = null;
       _searched = true;
     });
     try {
-      final items = widget.searchLoader != null
-          ? await widget.searchLoader!(widget.plugin, q)
-          : await PluginManager.instance.search(widget.plugin, q);
-      if (!mounted) return;
-      setState(() {
-        _results = items;
-        _loading = false;
-      });
+      if (widget.searchLoader != null) {
+        final items = await widget.searchLoader!(widget.plugin, q);
+        if (!mounted || _activeQuery != q) return;
+        setState(() {
+          _results = items;
+          _loading = false;
+        });
+      } else {
+        final page = await PluginManager.instance.searchPage(
+          widget.plugin,
+          q,
+          limit: 20,
+        );
+        if (!mounted || _activeQuery != q) return;
+        setState(() {
+          _results = page.items;
+          _nextCursor = page.nextCursor;
+          _hasMore = page.hasMore && page.nextCursor != null;
+          _loading = false;
+        });
+      }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _activeQuery != q) return;
       setState(() {
         _error = e.toString();
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading ||
+        _loadingMore ||
+        !_hasMore ||
+        _nextCursor == null ||
+        widget.searchLoader != null) {
+      return;
+    }
+    final q = _activeQuery;
+    final cursor = _nextCursor;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await PluginManager.instance.searchPage(
+        widget.plugin,
+        q,
+        cursor: cursor,
+        limit: 20,
+      );
+      if (!mounted || _activeQuery != q) return;
+      final existingIds = _results.map((e) => e.bookId).toSet();
+      final appended = [
+        ..._results,
+        for (final item in page.items)
+          if (existingIds.add(item.bookId)) item,
+      ];
+      final grew = appended.length > _results.length;
+      setState(() {
+        _results = appended;
+        _nextCursor = page.nextCursor;
+        _hasMore = grew && page.hasMore && page.nextCursor != null;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted || _activeQuery != q) return;
+      setState(() => _loadingMore = false);
     }
   }
 
@@ -153,17 +212,44 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
                       style: TextStyle(color: palette.muted),
                     ),
                   )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(
-                      homeGutter,
-                      8,
-                      homeGutter,
-                      24,
-                    ),
-                    itemCount: _results.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (ctx, i) {
-                      final item = _results[i];
+                : NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification.metrics.pixels >=
+                          notification.metrics.maxScrollExtent - 240) {
+                        _loadMore();
+                      }
+                      return false;
+                    },
+                    child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(
+                        homeGutter,
+                        8,
+                        homeGutter,
+                        24,
+                      ),
+                      itemCount: _results.length + (_hasMore || _loadingMore ? 1 : 0),
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (ctx, i) {
+                        if (i >= _results.length) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Center(
+                              child: _loadingMore
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : TextButton(
+                                      onPressed: _loadMore,
+                                      child: const Text('加载更多'),
+                                    ),
+                            ),
+                          );
+                        }
+                        final item = _results[i];
                       final media = item.toMediaItem(source: widget.plugin.id);
                       final words = _formatWordCount(item.wordCount);
                       final st = _statusLabel(item.status);
@@ -290,8 +376,9 @@ class _PluginNovelSearchPageState extends State<PluginNovelSearchPage> {
                             ),
                           ),
                         ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
           ),
         ],

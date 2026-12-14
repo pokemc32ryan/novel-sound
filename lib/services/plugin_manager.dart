@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/media_item.dart';
 import 'backend_service.dart';
 import 'plugin_host_ffi.dart';
+import 'reader_content_config.dart';
 
 /// Official plugin bundled inside the app assets and installed automatically
 /// on first run (can be disabled/uninstalled by the user and restored anytime).
@@ -1249,8 +1250,11 @@ class PluginManager extends ChangeNotifier {
         return (envelope['data'] as Map).cast<String, dynamic>();
       }
       final errStr = (envelope['error'] ?? '插件返回错误').toString();
-      if (attempt == 0 && errStr.contains('Connection refused')) {
-        await Future<void>.delayed(const Duration(seconds: 2));
+      if (attempt == 0 &&
+          (errStr.contains('Connection refused') ||
+              errStr.contains('retryable: true') ||
+              errStr.contains('Resource temporarily unavailable'))) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
         continue;
       }
       throw StateError(errStr);
@@ -1258,21 +1262,55 @@ class PluginManager extends ChangeNotifier {
     throw StateError('插件调用失败');
   }
 
+  Future<String> _normalizeSearchQuery(
+    InstalledPlugin plugin,
+    String query,
+  ) async {
+    if (plugin.id != defaultOfficialPluginId || query.isEmpty) return query;
+    try {
+      if (!ReaderChineseConverter.isLoadedFor(1)) {
+        await ReaderChineseConverter.load();
+      }
+      return ReaderChineseConverter.convert(query, 1);
+    } catch (_) {
+      return query;
+    }
+  }
+
+  Future<({List<PluginDiscoverItem> items, String? nextCursor, bool hasMore})>
+  searchPage(
+    InstalledPlugin plugin,
+    String query, {
+    String? cursor,
+    int limit = 20,
+  }) async {
+    final normalized = await _normalizeSearchQuery(plugin, query);
+    final data = await _invokeEnvelope(plugin, 'search', {
+      'query': normalized,
+      'cursor': cursor,
+      'limit': limit,
+    });
+    final rawItems = (data['items'] as List?) ?? const [];
+    final items = rawItems
+        .whereType<Map>()
+        .map((e) => PluginDiscoverItem.fromJson(e.cast<String, dynamic>()))
+        .toList(growable: false);
+    final rawNext = (data['nextCursor'] ?? data['cursor'])?.toString().trim();
+    final nextCursor =
+        (rawNext != null && rawNext.isNotEmpty && rawNext != cursor)
+        ? rawNext
+        : null;
+    final hasMore = data['hasMore'] == true || nextCursor != null;
+    return (items: items, nextCursor: nextCursor, hasMore: hasMore);
+  }
+
   Future<List<PluginDiscoverItem>> search(
     InstalledPlugin plugin,
     String query, {
     int limit = 20,
   }) async {
-    final data = await _invokeEnvelope(plugin, 'search', {
-      'query': query,
-      'cursor': null,
-      'limit': limit,
-    });
-    final rawItems = (data['items'] as List?) ?? const [];
-    return rawItems
-        .whereType<Map>()
-        .map((e) => PluginDiscoverItem.fromJson(e.cast<String, dynamic>()))
-        .toList(growable: false);
+    final page = await searchPage(plugin, query, limit: limit);
+    return page.items;
   }
 
   Future<PluginBookDetail> detail(InstalledPlugin plugin, String bookId) async {
