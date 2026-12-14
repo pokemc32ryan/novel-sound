@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/media_item.dart';
+import 'api_client.dart';
 import 'backend_service.dart';
 import 'plugin_host_ffi.dart';
 import 'reader_content_config.dart';
@@ -1285,6 +1286,49 @@ class PluginManager extends ChangeNotifier {
     int limit = 20,
   }) async {
     final normalized = await _normalizeSearchQuery(plugin, query);
+    if (plugin.id == defaultOfficialPluginId &&
+        !Platform.environment.containsKey('FLUTTER_TEST')) {
+      final offset = int.tryParse(cursor ?? '') ?? 0;
+      final tabs = await ApiClient.instance.searchTabs(
+        normalized,
+        tabType: 3,
+        offset: offset,
+      );
+      final tab = tabs.isNotEmpty ? tabs.first : null;
+      final rawMedia = tab?.items ?? const <MediaItem>[];
+      final items = rawMedia
+          .where((m) => m.id.isNotEmpty)
+          .map(
+            (m) => PluginDiscoverItem(
+              bookId: m.id,
+              title: m.title,
+              author: m.author,
+              category: m.badge,
+              intro: m.intro,
+              latestChapter: m.ep,
+              status: m.creationStatus == 0
+                  ? 'completed'
+                  : m.creationStatus == 1
+                  ? 'ongoing'
+                  : '',
+              tags: const <String>[],
+              coverUrl: m.cover,
+              hot: m.readCount,
+              wordCount: m.wordNumber,
+            ),
+          )
+          .toList(growable: false);
+      final nextOffset = tab?.nextOffset ?? (offset + items.length);
+      final hasMore =
+          (tab?.hasMore ?? items.isNotEmpty) &&
+          items.isNotEmpty &&
+          nextOffset > offset;
+      return (
+        items: items,
+        nextCursor: hasMore ? '$nextOffset' : null,
+        hasMore: hasMore,
+      );
+    }
     final data = await _invokeEnvelope(plugin, 'search', {
       'query': normalized,
       'cursor': cursor,
